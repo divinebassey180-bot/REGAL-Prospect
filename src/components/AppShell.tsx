@@ -1,9 +1,12 @@
 import React from 'react';
+import type { User } from 'firebase/auth';
 import {
   BarChart3,
   FileText,
   History,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Mail,
   Plus,
   SearchCode,
@@ -15,6 +18,11 @@ interface AppShellProps {
   onNavigate: (view: AppView) => void;
   activeSession: ResearchSession | null;
   historyCount: number;
+  user: User | null;
+  authReady: boolean;
+  isSigningIn: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
   children: React.ReactNode;
 }
 
@@ -40,6 +48,11 @@ export function AppShell({
   onNavigate,
   activeSession,
   historyCount,
+  user,
+  authReady,
+  isSigningIn,
+  onSignIn,
+  onSignOut,
   children,
 }: AppShellProps) {
   return (
@@ -102,6 +115,40 @@ export function AppShell({
               </p>
             </div>
           )}
+
+          {authReady && (
+            user ? (
+              <div className="px-3 py-2.5 rounded-lg bg-[#14141A] border border-[rgba(244,240,232,0.08)] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F4F0E8] truncate">
+                    {user.displayName || 'Signed In'}
+                  </p>
+                  <p className="text-[11px] text-[#3FA67A] truncate">
+                    Cloud Sync Active
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  aria-label="Sign out"
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md border border-[rgba(244,240,232,0.12)] text-[#9A958B] hover:text-[#F4F0E8] transition-colors shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                disabled={isSigningIn}
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-[rgba(244,240,232,0.14)] hover:border-[#C6A86B]/50 text-xs font-medium text-[#F4F0E8] transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[#C6A86B] shrink-0" />
+                <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+              </button>
+            )
+          )}
+
           <button
             type="button"
             onClick={() => onNavigate('research')}
@@ -144,15 +191,26 @@ export function AppShell({
                 <span className="hidden sm:inline">Export Report</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => onNavigate('research')}
-              className={`${
-                activeSession && activeView !== 'reports' ? 'hidden sm:inline-flex' : 'inline-flex'
-              } lg:hidden items-center min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#C6A86B] hover:bg-[#D4B97E] text-[#0A0A0D] text-xs font-semibold transition-colors whitespace-nowrap shrink-0`}
-            >
-              New Brief
-            </button>
+            {authReady && (
+              user ? (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="lg:hidden min-h-[40px] px-3 py-1.5 rounded-lg border border-[rgba(244,240,232,0.14)] text-xs font-medium text-[#9A958B] hover:text-[#F4F0E8] whitespace-nowrap shrink-0"
+                >
+                  Sign Out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  disabled={isSigningIn}
+                  className="lg:hidden min-h-[40px] px-3 py-1.5 rounded-lg bg-[#C6A86B] hover:bg-[#D4B97E] text-[#0A0A0D] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  {isSigningIn ? 'Signing in...' : 'Sign In'}
+                </button>
+              )
+            )}
           </div>
         </header>
 
@@ -162,7 +220,7 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (52-58px height, compliant with <15% viewport cap) */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
         className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 h-[58px] bg-[#0E0E13]/95 backdrop-blur-md border-t border-[rgba(244,240,232,0.09)] grid grid-cols-5 items-center"

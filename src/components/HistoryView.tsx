@@ -5,6 +5,8 @@ import type { AppView, ResearchSession } from '../types/intelligence';
 interface HistoryViewProps {
   sessions: ResearchSession[];
   activeSessionId: string | null;
+  isCloudSynced: boolean;
+  isSyncing: boolean;
   onSelectSession: (session: ResearchSession, targetView?: AppView) => void;
   onDeleteSession: (id: string) => void;
   onClearHistory: () => void;
@@ -14,6 +16,8 @@ interface HistoryViewProps {
 export function HistoryView({
   sessions,
   activeSessionId,
+  isCloudSynced,
+  isSyncing,
   onSelectSession,
   onDeleteSession,
   onClearHistory,
@@ -42,7 +46,11 @@ export function HistoryView({
             Research History
           </h1>
           <p className="text-sm text-[#9A958B] mt-1">
-            Stored locally in your browser via localStorage. Delete individual briefs or clear all records at any time.
+            {isCloudSynced
+              ? isSyncing
+                ? 'Syncing research briefs with Cloud Firestore...'
+                : 'Synced to your Google account via Cloud Firestore. Delete individual briefs or clear all records at any time.'
+              : 'Stored locally in your browser. Sign in with Google to sync briefs across devices via Cloud Firestore.'}
           </p>
         </div>
 

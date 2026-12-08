@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account metadata scoped strictly to the owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID matching document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name from Google sign-in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "ResearchSession": {
+      "title": "ResearchSession",
+      "description": "Saved business intelligence research brief, prospect scoring matrix, and executive report.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Session document identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who created this research session."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Concise title of the research brief."
+        },
+        "isDemoData": {
+          "type": "boolean",
+          "description": "Indicates whether the brief was generated from demonstration sample data."
+        },
+        "businessObjective": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000,
+          "description": "User-supplied commercial research objective."
+        },
+        "targetIndustry": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200,
+          "description": "Target industry vertical."
+        },
+        "geographicalMarket": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200,
+          "description": "Target geographical market."
+        },
+        "prospectCount": {
+          "type": "integer",
+          "description": "Number of analyzed prospects in this session."
+        },
+        "peakScore": {
+          "type": "integer",
+          "description": "Highest 0-100 prospect score in this session."
+        },
+        "input": {
+          "type": "object",
+          "description": "Structured research input snapshot."
+        },
+        "result": {
+          "type": "object",
+          "description": "Structured analysis response including prospects, opportunities, risks, and report."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "isDemoData",
+        "businessObjective",
+        "targetIndustry",
+        "geographicalMarket",
+        "prospectCount",
+        "peakScore",
+        "input",
+        "result",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OutreachDraft": {
+      "title": "OutreachDraft",
+      "description": "Personalized executive outreach draft linked to a parent research session.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Outreach draft document identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owning user."
+        },
+        "prospectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Analyzed prospect identifier."
+        },
+        "prospectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Business name of the prospect."
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["Executive Email", "Briefing Memo", "Direct Intro Message"],
+          "description": "Communication format."
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["Formal Executive", "Consultative", "Partnership Pitch"],
+          "description": "Communication tone."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Outreach subject or headline."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "Editable outreach message body."
+        },
+        "verifiedFactsUsed": {
+          "type": "array",
+          "description": "Supplied verified facts referenced in the draft."
+        },
+        "missingContactFlags": {
+          "type": "array",
+          "description": "Flagged contact gaps."
+        },
+        "approvalNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Human review notice."
+        },
+        "approvedForManualSend": {
+          "type": "boolean",
+          "description": "Explicit user approval checkbox state."
+        },
+        "generatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp when draft was generated."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when draft record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when draft record was updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "prospectId",
+        "prospectName",
+        "channel",
+        "tone",
+        "subject",
+        "body",
+        "verifiedFactsUsed",
+        "missingContactFlags",
+        "approvalNote",
+        "approvedForManualSend",
+        "generatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile document."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/ResearchSession"
+      },
+      "description": "User-scoped business intelligence research sessions."
+    },
+    "/users/{userId}/sessions/{sessionId}/drafts/{draftId}": {
+      "schema": {
+        "$ref": "#/entities/OutreachDraft"
+      },
+      "description": "Personalized outreach drafts belonging to a research session."
+    }
+  }
+}

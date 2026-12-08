@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { AlertCircle } from 'lucide-react';
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { ResearchWorkspace } from './components/ResearchWorkspace';
@@ -7,6 +9,7 @@ import { OutreachWorkspace } from './components/OutreachWorkspace';
 import { ReportView } from './components/ReportView';
 import { HistoryView } from './components/HistoryView';
 import { DEMONSTRATION_SAMPLE_INPUT } from './data/sampleBrief';
+import { auth, googleProvider } from './firebase';
 import type {
   AnalysisResponse,
   AppView,
@@ -15,10 +18,20 @@ import type {
   ResearchInput,
   ResearchSession,
 } from './types/intelligence';
+import { formatFirestoreUiError } from './utils/firestoreError';
+import {
+  clearAllSessionsFromFirestore,
+  deleteSessionFromFirestore,
+  ensureUserProfile,
+  loadUserSessions,
+  saveOutreachDraftToFirestore,
+  saveSessionToFirestore,
+} from './utils/firestoreStorage';
 import {
   clearAllSessions,
   deleteSessionById,
   loadSessions,
+  saveAllSessions,
   upsertSession,
 } from './utils/storage';
 
@@ -50,6 +63,12 @@ function buildBriefTitle(input: ResearchInput, isDemo: boolean): string {
 }
 
 export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
   const [sessions, setSessions] = useState<ResearchSession[]>(() => loadSessions());
   const [activeSessionId, setActiveSessionId] = useState<string | null>(
     () => loadSessions()[0]?.id ?? null
@@ -64,8 +83,77 @@ export default function App() {
   const [clarificationState, setClarificationState] = useState<AnalysisResponse | null>(null);
   const [selectedProspectId, setSelectedProspectId] = useState<string | null>(null);
 
-  const activeSession =
-    sessions.find((s) => s.id === activeSessionId) ?? null;
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        const local = loadSessions();
+        setSessions(local);
+        setActiveSessionId(local[0]?.id ?? null);
+        return;
+      }
+
+      setIsSyncing(true);
+      setSyncNotice(null);
+      try {
+        await ensureUserProfile(nextUser);
+        const cloudSessions = await loadUserSessions(nextUser.uid);
+
+        // One-time merge of any guest local sessions created before sign-in (capped <= 10)
+        const localSessions = loadSessions();
+        const cloudIds = new Set(cloudSessions.map((s) => s.id));
+        const localOnly = localSessions.filter((s) => !cloudIds.has(s.id)).slice(0, 10);
+
+        if (localOnly.length > 0) {
+          for (const localSession of localOnly) {
+            await saveSessionToFirestore(nextUser.uid, localSession);
+          }
+          const refreshed = await loadUserSessions(nextUser.uid);
+          setSessions(refreshed);
+          saveAllSessions(refreshed);
+          setActiveSessionId((prev) => prev ?? refreshed[0]?.id ?? null);
+        } else {
+          setSessions(cloudSessions);
+          saveAllSessions(cloudSessions);
+          setActiveSessionId((prev) =>
+            prev && cloudSessions.some((s) => s.id === prev)
+              ? prev
+              : cloudSessions[0]?.id ?? null
+          );
+        }
+      } catch (err) {
+        setSyncNotice(formatFirestoreUiError(err));
+      } finally {
+        setIsSyncing(false);
+      }
+    });
+
+    return unsubscribe;
+  }, []);
+
+  const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+
+  const handleSignIn = async () => {
+    setIsSigningIn(true);
+    setSyncNotice(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('popup-closed-by-user')) {
+        setSyncNotice('Google sign-in could not be completed. Please try again.');
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSyncNotice(null);
+    await signOut(auth);
+  };
 
   const handleLoadDemo = () => {
     setDraftInput({
@@ -118,9 +206,7 @@ export default function App() {
         return;
       }
 
-      setClarificationState(
-        result.status === 'clarification_needed' ? result : null
-      );
+      setClarificationState(result.status === 'clarification_needed' ? result : null);
 
       const now = new Date().toISOString();
       const newSession: ResearchSession = {
@@ -139,6 +225,14 @@ export default function App() {
       setActiveSessionId(newSession.id);
       setSelectedProspectId(result.prospects[0]?.id ?? null);
 
+      if (user) {
+        try {
+          await saveSessionToFirestore(user.uid, newSession);
+        } catch (err) {
+          setSyncNotice(formatFirestoreUiError(err));
+        }
+      }
+
       if (result.status === 'complete') {
         setActiveView('analysis');
       }
@@ -155,15 +249,23 @@ export default function App() {
     setActiveView(targetView);
   };
 
-  const handleDeleteSession = (id: string) => {
+  const handleDeleteSession = async (id: string) => {
     const next = deleteSessionById(id);
     setSessions(next);
     if (activeSessionId === id) {
       setActiveSessionId(next[0]?.id ?? null);
     }
+
+    if (user) {
+      try {
+        await deleteSessionFromFirestore(user.uid, id);
+      } catch (err) {
+        setSyncNotice(formatFirestoreUiError(err));
+      }
+    }
   };
 
-  const handleClearHistory = () => {
+  const handleClearHistory = async () => {
     const next = clearAllSessions();
     setSessions(next);
     setActiveSessionId(null);
@@ -171,9 +273,17 @@ export default function App() {
     if (activeView === 'analysis' || activeView === 'outreach' || activeView === 'reports') {
       setActiveView('history');
     }
+
+    if (user) {
+      try {
+        await clearAllSessionsFromFirestore(user.uid);
+      } catch (err) {
+        setSyncNotice(formatFirestoreUiError(err));
+      }
+    }
   };
 
-  const handleSaveOutreachDraft = (draft: OutreachDraft) => {
+  const handleSaveOutreachDraft = async (draft: OutreachDraft) => {
     if (!activeSession) return;
     const exists = activeSession.outreachDrafts.some(
       (d) => d.prospectId === draft.prospectId
@@ -192,6 +302,14 @@ export default function App() {
 
     const nextSessions = upsertSession(updatedSession);
     setSessions(nextSessions);
+
+    if (user) {
+      try {
+        await saveOutreachDraftToFirestore(user.uid, activeSession.id, draft);
+      } catch (err) {
+        setSyncNotice(formatFirestoreUiError(err));
+      }
+    }
   };
 
   const handleSelectProspectForOutreach = (prospect: ProspectAnalysis) => {
@@ -205,7 +323,31 @@ export default function App() {
       onNavigate={setActiveView}
       activeSession={activeSession}
       historyCount={sessions.length}
+      user={user}
+      authReady={authReady}
+      isSigningIn={isSigningIn}
+      onSignIn={handleSignIn}
+      onSignOut={handleSignOut}
     >
+      {syncNotice && (
+        <div
+          role="alert"
+          className="mb-5 rounded-xl bg-[#1A1012] border border-[#D95B5B]/45 px-4 py-3 flex items-start justify-between gap-3 text-xs text-[#F4F0E8]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-[#D95B5B] mt-0.5 shrink-0" />
+            <span>{syncNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncNotice(null)}
+            className="text-[#9A958B] hover:text-[#F4F0E8] shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {activeView === 'dashboard' && (
         <DashboardView
           sessions={sessions}
@@ -260,6 +402,8 @@ export default function App() {
         <HistoryView
           sessions={sessions}
           activeSessionId={activeSessionId}
+          isCloudSynced={Boolean(user)}
+          isSyncing={isSyncing}
           onSelectSession={handleSelectSession}
           onDeleteSession={handleDeleteSession}
           onClearHistory={handleClearHistory}

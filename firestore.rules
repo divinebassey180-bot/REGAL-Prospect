@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResearchSession(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'isDemoData',
+          'businessObjective',
+          'targetIndustry',
+          'geographicalMarket',
+          'prospectCount',
+          'peakScore',
+          'input',
+          'result',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'isDemoData',
+          'businessObjective',
+          'targetIndustry',
+          'geographicalMarket',
+          'prospectCount',
+          'peakScore',
+          'input',
+          'result',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && isValidId(data.id)
+        && data.id == sessionId
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 240
+        && data.isDemoData is bool
+        && data.businessObjective is string
+        && data.businessObjective.size() >= 10
+        && data.businessObjective.size() <= 2000
+        && data.targetIndustry is string
+        && data.targetIndustry.size() >= 2
+        && data.targetIndustry.size() <= 200
+        && data.geographicalMarket is string
+        && data.geographicalMarket.size() >= 2
+        && data.geographicalMarket.size() <= 200
+        && data.prospectCount is int
+        && data.prospectCount >= 0
+        && data.prospectCount <= 100
+        && data.peakScore is int
+        && data.peakScore >= 0
+        && data.peakScore <= 100
+        && data.input is map
+        && data.result is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOutreachDraft(data, userId, draftId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'prospectId',
+          'prospectName',
+          'channel',
+          'tone',
+          'subject',
+          'body',
+          'verifiedFactsUsed',
+          'missingContactFlags',
+          'approvalNote',
+          'approvedForManualSend',
+          'generatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'prospectId',
+          'prospectName',
+          'channel',
+          'tone',
+          'subject',
+          'body',
+          'verifiedFactsUsed',
+          'missingContactFlags',
+          'approvalNote',
+          'approvedForManualSend',
+          'generatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && isValidId(data.id)
+        && data.id == draftId
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.prospectId is string
+        && data.prospectId.size() >= 1
+        && data.prospectId.size() <= 128
+        && data.prospectName is string
+        && data.prospectName.size() >= 1
+        && data.prospectName.size() <= 200
+        && data.channel in ['Executive Email', 'Briefing Memo', 'Direct Intro Message']
+        && data.tone in ['Formal Executive', 'Consultative', 'Partnership Pitch']
+        && data.subject is string
+        && data.subject.size() >= 1
+        && data.subject.size() <= 300
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 8000
+        && data.verifiedFactsUsed is list
+        && data.verifiedFactsUsed.size() <= 30
+        && (data.verifiedFactsUsed.size() == 0 || data.verifiedFactsUsed[0] is string)
+        && data.missingContactFlags is list
+        && data.missingContactFlags.size() <= 20
+        && (data.missingContactFlags.size() == 0 || data.missingContactFlags[0] is string)
+        && data.approvalNote is string
+        && data.approvalNote.size() >= 1
+        && data.approvalNote.size() <= 500
+        && data.approvedForManualSend is bool
+        && data.generatedAt is string
+        && data.generatedAt.size() >= 1
+        && data.generatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidResearchSession(incoming(), userId, sessionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidResearchSession(incoming(), userId, sessionId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt'])
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+
+        match /drafts/{draftId} {
+          allow get: if isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(draftId)
+            && isOwner(userId);
+          allow list: if isValidId(userId)
+            && isValidId(sessionId)
+            && isOwner(userId)
+            && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(draftId)
+            && isOwner(userId)
+            && isValidOutreachDraft(incoming(), userId, draftId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+          allow update: if isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(draftId)
+            && isOwner(userId)
+            && isValidOutreachDraft(incoming(), userId, draftId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+                'channel',
+                'tone',
+                'subject',
+                'body',
+                'verifiedFactsUsed',
+                'missingContactFlags',
+                'approvalNote',
+                'approvedForManualSend',
+                'generatedAt',
+                'updatedAt'
+              ])
+            && incoming().id == existing().id
+            && incoming().ownerId == existing().ownerId
+            && incoming().prospectId == existing().prospectId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+          allow delete: if isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(draftId)
+            && isOwner(userId);
+        }
+      }
+    }
+  }
+}

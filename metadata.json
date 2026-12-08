@@ -1,0 +1,8 @@
+{
+  "name": "REGAL INTELLIGENCE",
+  "description": "Mobile-first AI business intelligence, prospect scoring, opportunity analysis, and executive outreach platform powered by Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -13,7 +13,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import type {
   AnalysisResponse,
   OutreachDraft,
@@ -59,14 +59,21 @@ function timestampToIso(value: unknown, fallbackIso: string): string {
   return fallbackIso;
 }
 
+function hasActiveSessionForUid(uid: string): boolean {
+  const current = auth.currentUser;
+  return Boolean(current && sanitizeId(current.uid) === uid);
+}
+
 export async function ensureUserProfile(user: User): Promise<void> {
   const uid = sanitizeId(user.uid);
+  if (!hasActiveSessionForUid(uid)) return;
   const path = `users/${uid}`;
   const ref = doc(db, 'users', uid);
   const displayName = clampString(user.displayName || user.email || 'Analyst', BLUEPRINT_LIMITS.displayNameMax, 'Analyst');
 
   try {
     const snap = await getDoc(ref);
+    if (!hasActiveSessionForUid(uid)) return;
     if (!snap.exists()) {
       await setDoc(ref, {
         uid,
@@ -84,12 +91,14 @@ export async function ensureUserProfile(user: User): Promise<void> {
       }
     }
   } catch (error) {
+    if (!hasActiveSessionForUid(uid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
 export async function loadUserSessions(uidRaw: string): Promise<ResearchSession[]> {
   const uid = sanitizeId(uidRaw);
+  if (!hasActiveSessionForUid(uid)) return [];
   const sessionsPath = `users/${uid}/sessions`;
 
   try {
@@ -99,6 +108,7 @@ export async function loadUserSessions(uidRaw: string): Promise<ResearchSession[
       limit(50)
     );
     const snap = await getDocs(q);
+    if (!hasActiveSessionForUid(uid)) return [];
 
     const sessions = await Promise.all(
       snap.docs.map(async (sessionDoc) => {
@@ -107,36 +117,40 @@ export async function loadUserSessions(uidRaw: string): Promise<ResearchSession[
         const draftsPath = `users/${uid}/sessions/${sessionId}/drafts`;
         let outreachDrafts: OutreachDraft[] = [];
 
-        try {
-          const draftsQuery = query(
-            collection(db, 'users', uid, 'sessions', sessionId, 'drafts'),
-            where('ownerId', '==', uid),
-            limit(50)
-          );
-          const draftsSnap = await getDocs(draftsQuery);
-          outreachDrafts = draftsSnap.docs.map((d) => {
-            const rawDraft = d.data();
-            return {
-              id: String(rawDraft.id ?? d.id),
-              prospectId: String(rawDraft.prospectId ?? ''),
-              prospectName: String(rawDraft.prospectName ?? ''),
-              channel: rawDraft.channel,
-              tone: rawDraft.tone,
-              subject: String(rawDraft.subject ?? ''),
-              body: String(rawDraft.body ?? ''),
-              verifiedFactsUsed: Array.isArray(rawDraft.verifiedFactsUsed)
-                ? rawDraft.verifiedFactsUsed.map(String)
-                : [],
-              missingContactFlags: Array.isArray(rawDraft.missingContactFlags)
-                ? rawDraft.missingContactFlags.map(String)
-                : [],
-              approvalNote: String(rawDraft.approvalNote ?? ''),
-              approvedForManualSend: Boolean(rawDraft.approvedForManualSend),
-              generatedAt: String(rawDraft.generatedAt ?? new Date().toISOString()),
-            };
-          });
-        } catch (draftError) {
-          handleFirestoreError(draftError, OperationType.LIST, draftsPath);
+        if (hasActiveSessionForUid(uid)) {
+          try {
+            const draftsQuery = query(
+              collection(db, 'users', uid, 'sessions', sessionId, 'drafts'),
+              where('ownerId', '==', uid),
+              limit(50)
+            );
+            const draftsSnap = await getDocs(draftsQuery);
+            outreachDrafts = draftsSnap.docs.map((d) => {
+              const rawDraft = d.data();
+              return {
+                id: String(rawDraft.id ?? d.id),
+                prospectId: String(rawDraft.prospectId ?? ''),
+                prospectName: String(rawDraft.prospectName ?? ''),
+                channel: rawDraft.channel,
+                tone: rawDraft.tone,
+                subject: String(rawDraft.subject ?? ''),
+                body: String(rawDraft.body ?? ''),
+                verifiedFactsUsed: Array.isArray(rawDraft.verifiedFactsUsed)
+                  ? rawDraft.verifiedFactsUsed.map(String)
+                  : [],
+                missingContactFlags: Array.isArray(rawDraft.missingContactFlags)
+                  ? rawDraft.missingContactFlags.map(String)
+                  : [],
+                approvalNote: String(rawDraft.approvalNote ?? ''),
+                approvedForManualSend: Boolean(rawDraft.approvedForManualSend),
+                generatedAt: String(rawDraft.generatedAt ?? new Date().toISOString()),
+              };
+            });
+          } catch (draftError) {
+            if (hasActiveSessionForUid(uid)) {
+              handleFirestoreError(draftError, OperationType.LIST, draftsPath);
+            }
+          }
         }
 
         const nowIso = new Date().toISOString();
@@ -157,6 +171,7 @@ export async function loadUserSessions(uidRaw: string): Promise<ResearchSession[
       (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     );
   } catch (error) {
+    if (!hasActiveSessionForUid(uid)) return [];
     handleFirestoreError(error, OperationType.LIST, sessionsPath);
   }
 }
@@ -166,6 +181,7 @@ export async function saveSessionToFirestore(
   session: ResearchSession
 ): Promise<void> {
   const uid = sanitizeId(uidRaw);
+  if (!hasActiveSessionForUid(uid)) return;
   const sessionId = sanitizeId(session.id);
   const path = `users/${uid}/sessions/${sessionId}`;
   const ref = doc(db, 'users', uid, 'sessions', sessionId);
@@ -206,6 +222,7 @@ export async function saveSessionToFirestore(
 
   try {
     const existingSnap = await getDoc(ref);
+    if (!hasActiveSessionForUid(uid)) return;
     if (!existingSnap.exists()) {
       await setDoc(ref, payload);
     } else {
@@ -215,10 +232,12 @@ export async function saveSessionToFirestore(
       });
     }
   } catch (error) {
+    if (!hasActiveSessionForUid(uid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 
   for (const draft of session.outreachDrafts) {
+    if (!hasActiveSessionForUid(uid)) return;
     await saveOutreachDraftToFirestore(uid, sessionId, draft);
   }
 }
@@ -229,6 +248,7 @@ export async function saveOutreachDraftToFirestore(
   draft: OutreachDraft
 ): Promise<void> {
   const uid = sanitizeId(uidRaw);
+  if (!hasActiveSessionForUid(uid)) return;
   const sessionId = sanitizeId(sessionIdRaw);
   const draftId = sanitizeId(draft.id);
   const path = `users/${uid}/sessions/${sessionId}/drafts/${draftId}`;
@@ -263,6 +283,7 @@ export async function saveOutreachDraftToFirestore(
 
   try {
     const existingSnap = await getDoc(ref);
+    if (!hasActiveSessionForUid(uid)) return;
     if (!existingSnap.exists()) {
       await setDoc(ref, {
         id: draftId,
@@ -284,6 +305,7 @@ export async function saveOutreachDraftToFirestore(
       });
     }
   } catch (error) {
+    if (!hasActiveSessionForUid(uid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -293,6 +315,7 @@ export async function deleteSessionFromFirestore(
   sessionIdRaw: string
 ): Promise<void> {
   const uid = sanitizeId(uidRaw);
+  if (!hasActiveSessionForUid(uid)) return;
   const sessionId = sanitizeId(sessionIdRaw);
   const sessionPath = `users/${uid}/sessions/${sessionId}`;
 
@@ -304,26 +327,32 @@ export async function deleteSessionFromFirestore(
         limit(50)
       )
     );
+    if (!hasActiveSessionForUid(uid)) return;
     await Promise.all(
       draftsSnap.docs.map((d) => deleteDoc(d.ref))
     );
+    if (!hasActiveSessionForUid(uid)) return;
     await deleteDoc(doc(db, 'users', uid, 'sessions', sessionId));
   } catch (error) {
+    if (!hasActiveSessionForUid(uid)) return;
     handleFirestoreError(error, OperationType.DELETE, sessionPath);
   }
 }
 
 export async function clearAllSessionsFromFirestore(uidRaw: string): Promise<void> {
   const uid = sanitizeId(uidRaw);
+  if (!hasActiveSessionForUid(uid)) return;
   const path = `users/${uid}/sessions`;
   try {
     const snap = await getDocs(
       query(collection(db, 'users', uid, 'sessions'), where('ownerId', '==', uid), limit(50))
     );
+    if (!hasActiveSessionForUid(uid)) return;
     await Promise.all(
       snap.docs.map((sessionDoc) => deleteSessionFromFirestore(uid, sessionDoc.id))
     );
   } catch (error) {
+    if (!hasActiveSessionForUid(uid)) return;
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

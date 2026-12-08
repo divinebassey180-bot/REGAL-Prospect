@@ -20,11 +20,19 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
     }
 
     function isValidUserProfile(data, userId) {
@@ -185,12 +193,12 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
       allow create: if isValidId(userId)
-        && isOwner(userId)
+        && isVerifiedOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isOwner(userId)
+        && isVerifiedOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
         && incoming().uid == existing().uid
@@ -203,20 +211,20 @@ service cloud.firestore {
         allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
         allow create: if isValidId(userId)
           && isValidId(sessionId)
-          && isOwner(userId)
+          && isVerifiedOwner(userId)
           && isValidResearchSession(incoming(), userId, sessionId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId)
           && isValidId(sessionId)
-          && isOwner(userId)
+          && isVerifiedOwner(userId)
           && isValidResearchSession(incoming(), userId, sessionId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt'])
           && incoming().id == existing().id
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time;
-        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isVerifiedOwner(userId);
 
         match /drafts/{draftId} {
           allow get: if isValidId(userId)
@@ -230,7 +238,7 @@ service cloud.firestore {
           allow create: if isValidId(userId)
             && isValidId(sessionId)
             && isValidId(draftId)
-            && isOwner(userId)
+            && isVerifiedOwner(userId)
             && isValidOutreachDraft(incoming(), userId, draftId)
             && incoming().createdAt == request.time
             && incoming().updatedAt == request.time
@@ -238,7 +246,7 @@ service cloud.firestore {
           allow update: if isValidId(userId)
             && isValidId(sessionId)
             && isValidId(draftId)
-            && isOwner(userId)
+            && isVerifiedOwner(userId)
             && isValidOutreachDraft(incoming(), userId, draftId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
                 'channel',
@@ -261,7 +269,7 @@ service cloud.firestore {
           allow delete: if isValidId(userId)
             && isValidId(sessionId)
             && isValidId(draftId)
-            && isOwner(userId);
+            && isVerifiedOwner(userId);
         }
       }
     }

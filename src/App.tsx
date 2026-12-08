@@ -84,7 +84,9 @@ export default function App() {
   const [selectedProspectId, setSelectedProspectId] = useState<string | null>(null);
 
   useEffect(() => {
+    let authSeq = 0;
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      const seq = ++authSeq;
       setUser(nextUser);
       setAuthReady(true);
 
@@ -98,8 +100,14 @@ export default function App() {
       setIsSyncing(true);
       setSyncNotice(null);
       try {
+        await nextUser.getIdToken();
+        if (seq !== authSeq || auth.currentUser?.uid !== nextUser.uid) return;
+
         await ensureUserProfile(nextUser);
+        if (seq !== authSeq || auth.currentUser?.uid !== nextUser.uid) return;
+
         const cloudSessions = await loadUserSessions(nextUser.uid);
+        if (seq !== authSeq || auth.currentUser?.uid !== nextUser.uid) return;
 
         // One-time merge of any guest local sessions created before sign-in (capped <= 10)
         const localSessions = loadSessions();
@@ -108,9 +116,11 @@ export default function App() {
 
         if (localOnly.length > 0) {
           for (const localSession of localOnly) {
+            if (seq !== authSeq || auth.currentUser?.uid !== nextUser.uid) return;
             await saveSessionToFirestore(nextUser.uid, localSession);
           }
           const refreshed = await loadUserSessions(nextUser.uid);
+          if (seq !== authSeq || auth.currentUser?.uid !== nextUser.uid) return;
           setSessions(refreshed);
           saveAllSessions(refreshed);
           setActiveSessionId((prev) => prev ?? refreshed[0]?.id ?? null);
@@ -124,13 +134,20 @@ export default function App() {
           );
         }
       } catch (err) {
-        setSyncNotice(formatFirestoreUiError(err));
+        if (seq === authSeq && auth.currentUser?.uid === nextUser.uid) {
+          setSyncNotice(formatFirestoreUiError(err));
+        }
       } finally {
-        setIsSyncing(false);
+        if (seq === authSeq) {
+          setIsSyncing(false);
+        }
       }
     });
 
-    return unsubscribe;
+    return () => {
+      authSeq += 1;
+      unsubscribe();
+    };
   }, []);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
@@ -225,7 +242,7 @@ export default function App() {
       setActiveSessionId(newSession.id);
       setSelectedProspectId(result.prospects[0]?.id ?? null);
 
-      if (user) {
+      if (user && auth.currentUser?.uid === user.uid) {
         try {
           await saveSessionToFirestore(user.uid, newSession);
         } catch (err) {
@@ -256,7 +273,7 @@ export default function App() {
       setActiveSessionId(next[0]?.id ?? null);
     }
 
-    if (user) {
+    if (user && auth.currentUser?.uid === user.uid) {
       try {
         await deleteSessionFromFirestore(user.uid, id);
       } catch (err) {
@@ -274,7 +291,7 @@ export default function App() {
       setActiveView('history');
     }
 
-    if (user) {
+    if (user && auth.currentUser?.uid === user.uid) {
       try {
         await clearAllSessionsFromFirestore(user.uid);
       } catch (err) {
@@ -303,7 +320,7 @@ export default function App() {
     const nextSessions = upsertSession(updatedSession);
     setSessions(nextSessions);
 
-    if (user) {
+    if (user && auth.currentUser?.uid === user.uid) {
       try {
         await saveOutreachDraftToFirestore(user.uid, activeSession.id, draft);
       } catch (err) {

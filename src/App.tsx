@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { AlertCircle } from 'lucide-react';
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
@@ -18,6 +25,11 @@ import type {
   ResearchInput,
   ResearchSession,
 } from './types/intelligence';
+import {
+  formatGoogleAuthError,
+  parseApiResponse,
+  shouldFallbackToRedirect,
+} from './utils/apiClient';
 import { formatFirestoreUiError } from './utils/firestoreError';
 import {
   clearAllSessionsFromFirestore,
@@ -84,6 +96,13 @@ export default function App() {
   const [selectedProspectId, setSelectedProspectId] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    void getRedirectResult(auth).catch((err) => {
+      if (!active) return;
+      const msg = formatGoogleAuthError(err, window.location.hostname);
+      if (msg) setSyncNotice(msg);
+    });
+
     let authSeq = 0;
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       const seq = ++authSeq;
@@ -145,6 +164,7 @@ export default function App() {
     });
 
     return () => {
+      active = false;
       authSeq += 1;
       unsubscribe();
     };
@@ -155,12 +175,34 @@ export default function App() {
   const handleSignIn = async () => {
     setIsSigningIn(true);
     setSyncNotice(null);
+    const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('popup-closed-by-user')) {
-        setSyncNotice('Google sign-in could not be completed. Please try again.');
+      if (shouldFallbackToRedirect(err, { isInIframe, isMobile })) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectMsg = formatGoogleAuthError(
+            redirectErr,
+            typeof window !== 'undefined' ? window.location.hostname : undefined
+          );
+          if (redirectMsg) setSyncNotice(redirectMsg);
+          return;
+        }
+      }
+
+      const authMsg = formatGoogleAuthError(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : undefined
+      );
+      if (authMsg) {
+        setSyncNotice(authMsg);
       }
     } finally {
       setIsSigningIn(false);
@@ -207,16 +249,14 @@ export default function App() {
         body: JSON.stringify(payloadInput),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        setAnalyzeError(data.error || 'Analysis failed. Please check your inputs and retry.');
-        setRetryAfterSeconds(
-          typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : null
-        );
+      const parsed = await parseApiResponse<AnalysisResponse>(res);
+      if (!parsed.ok) {
+        setAnalyzeError(parsed.error);
+        setRetryAfterSeconds(parsed.retryAfterSeconds ?? null);
         return;
       }
 
-      const result = data as AnalysisResponse;
+      const result = parsed.data;
 
       if (result.status === 'clarification_needed' && result.prospects.length === 0) {
         setClarificationState(result);

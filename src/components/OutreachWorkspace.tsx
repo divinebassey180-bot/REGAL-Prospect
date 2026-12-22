@@ -17,6 +17,7 @@ import type {
   ProspectAnalysis,
   ResearchSession,
 } from '../types/intelligence';
+import { parseApiResponse } from '../utils/apiClient';
 
 interface OutreachWorkspaceProps {
   session: ResearchSession | null;
@@ -117,13 +118,13 @@ export function OutreachWorkspace({
         }),
       });
 
-      const payload = await res.json();
-      if (!res.ok) {
-        setErrorMessage(payload.error || 'Failed to generate outreach draft.');
+      const parsed = await parseApiResponse<OutreachDraft>(res);
+      if (!parsed.ok) {
+        setErrorMessage(parsed.error);
         return;
       }
 
-      const generated = payload as OutreachDraft;
+      const generated = parsed.data;
       setDraft(generated);
       onSaveDraft(generated);
     } catch {
